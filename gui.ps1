@@ -367,7 +367,13 @@ function Connect-Next {
     $script:ticks = 0
     if ($script:turboRun) { Start-NordLynx $target; $timer.Start(); return }
 
-    Invoke-WebRequest "https://downloads.nordcdn.com/configs/files/ovpn_udp/servers/$server.udp.ovpn" -OutFile $config -UseBasicParsing -TimeoutSec 15
+    try {
+        Invoke-WebRequest "https://downloads.nordcdn.com/configs/files/ovpn_udp/servers/$server.udp.ovpn" -OutFile $config -UseBasicParsing -TimeoutSec 15
+    } catch {
+        if (-not $script:queue) { throw }
+        Connect-Next
+        return
+    }
     $cred = Import-Clixml $credFile
     [IO.File]::WriteAllLines($authFile, [string[]]@($cred.UserName, $cred.GetNetworkCredential().Password))
     Remove-Item $logFile -ErrorAction SilentlyContinue

@@ -54,7 +54,8 @@ The installer step sets the OpenVPN services to manual start and removes the Ope
 - No ad blocking or specialty servers.
 - Blocked apps stay blocked without the VPN even when NordLite is closed; remove them in Settings before deleting NordLite.
 - Flags come from `flagcdn.com`, the speed test from `speed.cloudflare.com`.
-- The password is stored encrypted with Windows DPAPI. While connecting it is written to a temporary file, deleted right afterwards.
+- The service password and the NordLynx private key are stored encrypted with Windows DPAPI. While connecting they are written in clear text to a temporary file, deleted right afterwards. The access token is used once to fetch the key and is not saved.
+- The terminal version (`nord.ps1`) only handles OpenVPN: do not use it while NordLynx is connected.
 - The shortcut runs a script **as administrator**. Anyone or anything able to edit these files can gain administrator rights the next time you open it. Keep the folder where only you can write, or move it under `Program Files` and adjust the data paths.
 - The app contacts `api.nordvpn.com` (server list and your public IP) and `downloads.nordcdn.com` (server configs).
 
