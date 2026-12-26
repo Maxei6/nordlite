@@ -12,11 +12,18 @@ $logFile  = "$dir\openvpn.log"
 $config   = "$dir\server.ovpn"
 $exitName = 'NordLiteExit'
 $api      = 'https://api.nordvpn.com/v1'
+# NordLynx (WireGuard)
+$wireguard = "$env:ProgramFiles\WireGuard\wireguard.exe"
+$wgTool    = "$env:ProgramFiles\WireGuard\wg.exe"
+$keyFile   = "$dir\wireguard.xml"      # private key, DPAPI-encrypted
+$wgConf    = "$dir\nordlite.conf"      # only exists while the tunnel starts
+$tunnel    = 'WireGuardTunnel$nordlite'
+$settings  = "$dir\settings.json"
 
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NordLite" Width="400" Height="690" ResizeMode="CanMinimize"
+        Title="NordLite" Width="400" Height="750" ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" Foreground="#E8ECF4">
   <Window.Background>
     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -50,6 +57,8 @@ $api      = 'https://api.nordvpn.com/v1'
     <Border DockPanel.Dock="Top" Background="#18213A" CornerRadius="12" Padding="16,12">
       <TextBlock x:Name="Info" FontSize="13" LineHeight="21"/>
     </Border>
+    <CheckBox x:Name="Kill" DockPanel.Dock="Top" Foreground="#E8ECF4" FontSize="13" Margin="2,12,0,0"/>
+    <Button x:Name="Turbo" DockPanel.Dock="Top" Background="#24406B" Foreground="White" BorderThickness="0" Padding="8,7" Cursor="Hand" Margin="0,10,0,0"/>
     <TextBlock DockPanel.Dock="Top" x:Name="Pick" Foreground="#8C99B5" FontSize="12" Margin="2,16,0,6"/>
     <TextBox x:Name="Search" DockPanel.Dock="Top" Background="#18213A" Foreground="White" CaretBrush="White" BorderThickness="0" Padding="10,8" FontSize="14"/>
     <Button x:Name="Creds" DockPanel.Dock="Bottom" Background="Transparent" BorderThickness="0" Foreground="#6C7A99" Cursor="Hand" Margin="0,8,0,0"/>
@@ -58,9 +67,11 @@ $api      = 'https://api.nordvpn.com/v1'
 </Window>
 '@
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
-$ui = @{}; 'Power','State','Hint','Info','Search','List','Creds','Pick' | ForEach-Object { $ui[$_] = $win.FindName($_) }
+$ui = @{}; 'Power','State','Hint','Info','Search','List','Creds','Pick','Kill','Turbo' | ForEach-Object { $ui[$_] = $win.FindName($_) }
 $ui.Pick.Text = T 'Pick a country' 'Scegli un paese'
 $ui.Creds.Content = T 'Change credentials' 'Cambia credenziali'
+$ui.Kill.Content = T 'Kill switch (block internet if the VPN drops)' 'Kill switch (blocca internet se la VPN cade)'
+if (Test-Path $settings) { $ui.Kill.IsChecked = [bool](Get-Content $settings -Raw | ConvertFrom-Json).killSwitch }
 $brush = { param($c) [Windows.Media.BrushConverter]::new().ConvertFromString($c) }
 
 $italiano = @{ IT='Italia'; CH='Svizzera'; DE='Germania'; FR='Francia'; ES='Spagna'; GB='Regno Unito'; US='Stati Uniti'; NL='Paesi Bassi'
@@ -87,19 +98,70 @@ function Set-Credentials {
     }
 }
 
+function Get-Tunnel { Get-Service -Name $tunnel -ErrorAction SilentlyContinue }
+function Test-Turbo { (Test-Path $keyFile) -and (Test-Path $wireguard) }
+function Test-On { [bool](Get-Tunnel) -or [bool](Get-Vpn) }
+
+function Disconnect-All {
+    if (Get-Tunnel) {
+        Start-Process $wireguard -ArgumentList '/uninstalltunnelservice nordlite' -Wait
+        for ($i = 0; $i -lt 40 -and (Get-Tunnel); $i++) { Start-Sleep -Milliseconds 250 }
+        Clear-DnsClientCache
+    }
+    Remove-Item $wgConf, $authFile -ErrorAction SilentlyContinue
+    Disconnect-Vpn
+}
+
+# One-time setup: install WireGuard and fetch your NordLynx key with a Nord access token.
+function Enable-Turbo {
+    try {
+        if (-not (Test-Path $wireguard)) {
+            $answer = [Windows.MessageBox]::Show((T 'Install WireGuard (free, open source) with winget?' 'Installo WireGuard (gratis e open source) con winget?'), 'NordLite', 'YesNo')
+            if ($answer -ne 'Yes') { return }
+            Start-Process winget -ArgumentList 'install --id WireGuard.WireGuard -e --accept-source-agreements --accept-package-agreements' -Wait
+            if (-not (Test-Path $wireguard)) { throw (T 'WireGuard install failed' 'installazione di WireGuard non riuscita') }
+            Start-Sleep -Seconds 3
+            # no manager app or tray icon in the background
+            Start-Process $wireguard -ArgumentList '/uninstallmanagerservice' -Wait
+        }
+        $c = Get-Credential -UserName 'token' -Message (T 'Paste your NordVPN ACCESS TOKEN as the password' 'Incolla il tuo ACCESS TOKEN NordVPN come password')
+        if (-not $c -or -not $c.Password.Length) { return }
+        $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("token:$($c.GetNetworkCredential().Password.Trim())"))
+        $r = Invoke-RestMethod "$api/users/services/credentials" -Headers @{ Authorization = "Basic $basic" } -TimeoutSec 10
+        if (-not $r.nordlynx_private_key) { throw (T 'no NordLynx key returned' 'nessuna chiave NordLynx ricevuta') }
+        ConvertTo-SecureString $r.nordlynx_private_key -AsPlainText -Force | Export-Clixml $keyFile
+        Update-View (T 'NordLynx ready. Reconnect to use it.' 'NordLynx pronto. Ricollegati per usarlo.')
+    } catch { Update-View "$(T 'Error' 'Errore'): $($_.Exception.Message)" }
+}
+
+function Start-NordLynx($server) {
+    $public = ($server.technologies | Where-Object identifier -eq 'wireguard_udp').metadata | Where-Object name -eq 'public_key'
+    $secure = Import-Clixml $keyFile
+    $private = (New-Object System.Management.Automation.PSCredential('k', $secure)).GetNetworkCredential().Password
+    # A single /0 route makes WireGuard enable its kill switch; two halves route everything without it.
+    $allowed = if ($ui.Kill.IsChecked) { '0.0.0.0/0, ::/0' } else { '0.0.0.0/1, 128.0.0.0/1, ::/1, 8000::/1' }
+    $text = "[Interface]`nPrivateKey = $private`nAddress = 10.5.0.2/32`nDNS = 103.86.96.100, 103.86.99.100`n`n" +
+            "[Peer]`nPublicKey = $($public.value)`nAllowedIPs = $allowed`nEndpoint = $($server.station):51820`nPersistentKeepalive = 25`n"
+    [IO.File]::WriteAllText($wgConf, $text)
+    Start-Process $wireguard -ArgumentList "/installtunnelservice `"$wgConf`"" -Wait
+}
+
 function Show-Busy($text) {
     $ui.State.Text = $text
     $ui.State.Foreground = & $brush '#F5B942'
     $ui.Power.Background = & $brush '#8A6A22'
     $ui.Power.BorderBrush = & $brush '#F5B942'
-    $ui.Power.IsEnabled = $ui.List.IsEnabled = $false
+    $ui.Power.IsEnabled = $ui.List.IsEnabled = $ui.Turbo.IsEnabled = $ui.Kill.IsEnabled = $false
     # let the window repaint before the network calls
     $win.Dispatcher.Invoke([action]{}, 'Background')
 }
 
 function Update-View([string]$message) {
-    $on = if ($Shot) { [bool]$FakeOn } else { [bool](Get-Vpn) }
-    $ui.Power.IsEnabled = $ui.List.IsEnabled = $true
+    $on = if ($Shot) { [bool]$FakeOn } else { Test-On }
+    $turbo = Test-Turbo
+    $ui.Power.IsEnabled = $ui.List.IsEnabled = $ui.Turbo.IsEnabled = $true
+    $ui.Kill.IsEnabled = $turbo
+    $ui.Turbo.Content = if ($turbo) { T 'NordLynx active (change token)' 'NordLynx attivo (cambia token)' } else { T 'Enable NordLynx (faster)' 'Attiva NordLynx (piu veloce)' }
     $ui.Power.Background  = & $brush $(if ($on) { '#1FA971' } else { '#2A3450' })
     $ui.Power.BorderBrush = & $brush $(if ($on) { '#5CF0B4' } else { '#4A5878' })
     $ui.State.Text = if ($on) { T 'PROTECTED' 'PROTETTO' } else { T 'NOT PROTECTED' 'NON PROTETTO' }
@@ -109,7 +171,8 @@ function Update-View([string]$message) {
     $me = $null
     try { $me = Invoke-RestMethod "$api/helpers/ips/insights" -TimeoutSec 4 } catch {}
     $server = '-'
-    if ($on -and (Get-Content $config -Raw -ErrorAction SilentlyContinue) -match 'CN=([\w-]+)\.nordvpn') { $server = $Matches[1] }
+    if ($on -and (Get-Tunnel) -and (Test-Path $settings)) { $server = "$((Get-Content $settings -Raw | ConvertFrom-Json).server) (NordLynx)" }
+    elseif ($on -and (Get-Content $config -Raw -ErrorAction SilentlyContinue) -match 'CN=([\w-]+)\.nordvpn') { $server = "$($Matches[1]) (OpenVPN)" }
     $country = if ($me) { $me.country } else { '?' }
     $ip = if ($Shot) { 'xx.xx.xx.xx' } elseif ($me) { $me.ip } else { T 'unreachable' 'non raggiungibile' }
     $ui.Info.Text = "Server:  $server`n$(T 'Country' 'Paese'):  $country`nIP:  $ip"
@@ -120,29 +183,44 @@ function Update-List {
     $ui.List.ItemsSource = @($script:countries | Where-Object { -not $q -or $_.label -like "*$q*" -or $_.name -like "*$q*" -or $_.code -eq $q })
 }
 
-function Start-Connection([int]$countryId) {
-    if (-not (Test-Path $openvpn)) { Update-View (T 'OpenVPN missing: run nord.ps1' 'Manca OpenVPN: avvia nord.ps1'); return }
-    if (-not (Test-Path $credFile)) { Set-Credentials }
-    if (-not (Test-Path $credFile)) { Update-View (T 'Credentials needed' 'Servono le credenziali'); return }
+function Show-Cities($country) {
+    $items = @([pscustomobject]@{ label = (T '< back' '< indietro'); back = $true })
+    $items += [pscustomobject]@{ label = "$($country.label): $(T 'best city' 'citta migliore')"; countryId = $country.id; cityId = 0 }
+    $items += $country.cities | Sort-Object name | ForEach-Object { [pscustomobject]@{ label = "    $($_.name)"; countryId = $country.id; cityId = $_.id } }
+    $ui.List.ItemsSource = @($items)
+}
+
+function Start-Connection([int]$countryId, [int]$cityId) {
+    $turbo = Test-Turbo
+    if (-not $turbo) {
+        if (-not (Test-Path $openvpn)) { Update-View (T 'OpenVPN missing: run nord.ps1' 'Manca OpenVPN: avvia nord.ps1'); return }
+        if (-not (Test-Path $credFile)) { Set-Credentials }
+        if (-not (Test-Path $credFile)) { Update-View (T 'Credentials needed' 'Servono le credenziali'); return }
+    }
     try {
         Show-Busy (T 'CONNECTING...' 'CONNESSIONE...')
-        Disconnect-Vpn
-        $filter = 'filters%5Bservers_technologies%5D%5Bidentifier%5D=openvpn_udp&limit=1'
-        if ($countryId) { $filter += "&filters%5Bcountry_id%5D=$countryId" }
+        Disconnect-All
+        $tech = if ($turbo) { 'wireguard_udp' } else { 'openvpn_udp' }
+        $filter = "filters%5Bservers_technologies%5D%5Bidentifier%5D=$tech&limit=1"
+        if ($cityId) { $filter += "&filters%5Bcountry_city_id%5D=$cityId" }
+        elseif ($countryId) { $filter += "&filters%5Bcountry_id%5D=$countryId" }
         $servers = Invoke-RestMethod "$api/servers/recommendations?$filter" -TimeoutSec 10
         $server = @($servers)[0].hostname
         if (-not $server) { throw (T 'no server available' 'nessun server disponibile') }
         $ui.Hint.Text = $server
+        @{ killSwitch = [bool]$ui.Kill.IsChecked; server = ($server -replace '\..*') } | ConvertTo-Json | Set-Content $settings
+        $script:turboRun = $turbo
+        $script:ticks = 0
+        if ($turbo) { Start-NordLynx @($servers)[0]; $timer.Start(); return }
         Invoke-WebRequest "https://downloads.nordcdn.com/configs/files/ovpn_udp/servers/$server.udp.ovpn" -OutFile $config -UseBasicParsing -TimeoutSec 15
 
         $cred = Import-Clixml $credFile
         [IO.File]::WriteAllLines($authFile, [string[]]@($cred.UserName, $cred.GetNetworkCredential().Password))
         Remove-Item $logFile -ErrorAction SilentlyContinue
         $script:proc = Start-Process $openvpn -WindowStyle Hidden -PassThru -ArgumentList "--config `"$config`" --auth-user-pass `"$authFile`" --log `"$logFile`" --service $exitName 0"
-        $script:ticks = 0
         $timer.Start()
     } catch {
-        Remove-Item $authFile -ErrorAction SilentlyContinue
+        Disconnect-All
         Update-View "$(T 'Error' 'Errore'): $($_.Exception.Message)"
     }
 }
@@ -152,6 +230,19 @@ $timer = New-Object Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(500)
 $timer.Add_Tick({
     $script:ticks++
+    if ($script:turboRun) {
+        $hs = ''
+        try { $hs = "$(& $wgTool show nordlite latest-handshakes)" } catch {}
+        $ok = $hs -match '\s[1-9]\d*\s*$'
+        if (-not ($ok -or $script:ticks -ge 24)) { return }
+        $timer.Stop()
+        # the service has read the config: remove the key from disk and do not restart it at boot
+        Remove-Item $wgConf -ErrorAction SilentlyContinue
+        if ($ok) { Set-Service -Name $tunnel -StartupType Manual; Update-View; return }
+        Disconnect-All
+        Update-View (T 'NordLynx: no answer from server' 'NordLynx: il server non risponde')
+        return
+    }
     $log = Get-Content $logFile -Raw -ErrorAction SilentlyContinue
     $ok = $log -match 'Initialization Sequence Completed'
     $bad = $log -match 'AUTH_FAILED'
@@ -165,25 +256,36 @@ $timer.Add_Tick({
 })
 
 $ui.Power.Add_Click({
-    if (-not (Get-Vpn)) { Start-Connection 0; return }
+    if (-not (Test-On)) { Start-Connection 0 0; return }
     Show-Busy (T 'TURNING OFF...' 'SPENGO...')
-    Disconnect-Vpn
-    if (Get-Vpn) { Update-View (T 'Could not turn it off' 'Non sono riuscito a spegnere') } else { $win.Close() }
+    Disconnect-All
+    if (Test-On) { Update-View (T 'Could not turn it off' 'Non sono riuscito a spegnere') } else { $win.Close() }
 })
 $ui.List.Add_SelectionChanged({
     $c = $ui.List.SelectedItem
-    if ($c) { $ui.List.SelectedItem = $null; Start-Connection $c.id }
+    if (-not $c) { return }
+    $ui.List.SelectedItem = $null
+    if ($c.back) { Update-List }
+    elseif ($c.PSObject.Properties['cities'] -and @($c.cities).Count -gt 1) { Show-Cities $c }
+    elseif ($c.PSObject.Properties['cities']) { Start-Connection $c.id 0 }
+    else { Start-Connection $c.countryId $c.cityId }
+})
+$ui.Turbo.Add_Click({ Enable-Turbo })
+$ui.Kill.Add_Click({
+    $old = if (Test-Path $settings) { (Get-Content $settings -Raw | ConvertFrom-Json).server } else { '-' }
+    @{ killSwitch = [bool]$ui.Kill.IsChecked; server = $old } | ConvertTo-Json | Set-Content $settings
+    if (Test-On) { $ui.Hint.Text = T 'Reconnect to apply the kill switch' 'Ricollegati per applicare il kill switch' }
 })
 $ui.Search.Add_TextChanged({ Update-List })
 $ui.Creds.Add_Click({ Set-Credentials })
 # closed mid-connection: leave no process or password behind
-$win.Add_Closing({ if ($timer.IsEnabled) { $timer.Stop(); Disconnect-Vpn; Remove-Item $authFile -ErrorAction SilentlyContinue } })
+$win.Add_Closing({ if ($timer.IsEnabled) { $timer.Stop(); Disconnect-All } })
 
 try {
     $all = Invoke-RestMethod "$api/servers/countries" -TimeoutSec 8
     $script:countries = @($all | ForEach-Object {
         $label = if ($Lang -eq 'it' -and $italiano.ContainsKey($_.code)) { $italiano[$_.code] } else { $_.name }
-        [pscustomobject]@{ id = $_.id; code = $_.code; name = $_.name; label = $label }
+        [pscustomobject]@{ id = $_.id; code = $_.code; name = $_.name; label = $label; cities = $_.cities }
     } | Sort-Object label)
 } catch {}
 Update-List
