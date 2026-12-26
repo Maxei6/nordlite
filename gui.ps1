@@ -327,13 +327,7 @@ function Get-Candidates([int]$countryId, [int]$cityId, [string]$hostname, [strin
     $r = Invoke-RestMethod "$api/servers/recommendations?$filter&limit=$limit" -TimeoutSec 30
     $list = @($r)
     if ($hostname) { return @($list | Where-Object hostname -eq $hostname) }
-    $tasks = @(foreach ($s in $list) { (New-Object Net.NetworkInformation.Ping).SendPingAsync($s.station, 800) })
-    try { [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]$tasks) } catch {}
-    $ranked = for ($i = 0; $i -lt $list.Count; $i++) {
-        $ok = -not $tasks[$i].IsFaulted -and $tasks[$i].Result.Status -eq 'Success'
-        $ms = if ($ok) { $tasks[$i].Result.RoundtripTime } else { 999 }
-        [pscustomobject]@{ server = $list[$i]; score = $ms + $list[$i].load }
-    }
+    $ranked = foreach ($s in $list) { [pscustomobject]@{ server = $s; score = (Get-Ping $s.station) + $s.load } }
     @($ranked | Sort-Object score | ForEach-Object { $_.server })
 }
 

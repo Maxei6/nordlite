@@ -12,16 +12,16 @@ I wanted to keep using my NordVPN subscription, but the official app had a lot r
 
 ## Official app vs NordLite
 
-| | Official NordVPN app | NordLite |
-|---|---|---|
-| Background when off | Typically a service and the app | No OpenVPN process or service running |
-| While connected | Several components | `openvpn.exe` (about 15 MB in one measurement), plus the window if left open |
-| Protocols | NordLynx, OpenVPN and others | NordLynx or OpenVPN |
-| Kill switch | Yes | Yes (NordLynx), plus per-app blocking |
-| Ad and malware blocking | Yes | No |
-| Specialty servers (P2P, Double VPN) | Yes | No |
-| Location choice | Country and city | Country, city and server number |
-| Interface | Many options | One button, a search box and a settings page |
+|                                     | Official NordVPN app            | NordLite                                                                     |
+| ----------------------------------- | ------------------------------- | ---------------------------------------------------------------------------- |
+| Background when off                 | Typically a service and the app | No OpenVPN process or service running                                        |
+| While connected                     | Several components              | `openvpn.exe` (about 15 MB in one measurement), plus the window if left open |
+| Protocols                           | NordLynx, OpenVPN and others    | NordLynx or OpenVPN                                                          |
+| Kill switch                         | Yes                             | Yes (NordLynx), plus per-app blocking                                        |
+| Ad and malware blocking             | Yes                             | No                                                                           |
+| Specialty servers (P2P, Double VPN) | Yes                             | No                                                                           |
+| Location choice                     | Country and city                | Country, city and server number                                              |
+| Interface                           | Many options                    | One button, a search box and a settings page                                 |
 
 The official app was not benchmarked here. If you need ad blocking or specialty servers, use it instead.
 
@@ -40,14 +40,15 @@ The official app was not benchmarked here. If you need ad blocking or specialty 
 
 Requires Windows 10/11 and winget.
 
-1. Download or clone this repo into a folder you will keep.
-2. Install OpenVPN by running the terminal version once, **as administrator**:
-   `powershell -ExecutionPolicy Bypass -File .\nord.ps1`
-3. Create the desktop shortcut:
-   `powershell -ExecutionPolicy Bypass -File .\install.ps1` (English by default; add `-Lang it` for Italian)
-4. On first connection paste your **service credentials** (not your account password): my.nordaccount.com > NordVPN > Manual setup.
+1. Download or clone this repo.
+2. Run the installer and accept the one administrator prompt (add `-Lang it` for Italian):
+   `powershell -ExecutionPolicy Bypass -File .\install.ps1`
+3. Open NordLite from the desktop. No further prompts.
+4. Press **Enable NordLynx** in Settings and paste a NordVPN **access token** (my.nordaccount.com > NordVPN > Manual setup). WireGuard is installed for you.
 
-The installer step sets the OpenVPN services to manual start and removes the OpenVPN GUI from Windows startup. If you already use OpenVPN, check that this suits you.
+To use OpenVPN instead, run `nord.ps1` as administrator once: it installs OpenVPN and asks for your **service credentials**. The OpenVPN services are set to manual start and its GUI is removed from Windows startup.
+
+The installer copies NordLite to `Program Files\NordLite`, builds a tiny launcher there and registers a scheduled task named `NordLite`. Remove everything with `install.ps1 -Uninstall`.
 
 ## Limitations and security
 
@@ -56,7 +57,7 @@ The installer step sets the OpenVPN services to manual start and removes the Ope
 - Flags come from `flagcdn.com`, the speed test from `speed.cloudflare.com`.
 - The service password and the NordLynx private key are stored encrypted with Windows DPAPI. While connecting they are written in clear text to a temporary file, deleted right afterwards. The access token is used once to fetch the key and is not saved.
 - The terminal version (`nord.ps1`) only handles OpenVPN: do not use it while NordLynx is connected.
-- The shortcut runs a script **as administrator**. Anyone or anything able to edit these files can gain administrator rights the next time you open it. Keep the folder where only you can write, or move it under `Program Files` and adjust the data paths.
+- NordLite runs **as administrator** through a scheduled task, without a prompt. Its code lives in `Program Files`, which only administrators can change. Any program on your account can still start it.
 - The app contacts `api.nordvpn.com` (server list and your public IP) and `downloads.nordcdn.com` (server configs).
 
 ## Terms of service
@@ -71,7 +72,7 @@ NordLite uses your own account and NordVPN's manual setup credentials, but it al
 
 ## Italiano
 
-Launcher non ufficiale e minimale per NordVPN su Windows: una finestra, un pulsante, niente in background da spenta. L'interfaccia è in inglese: per l'italiano usa `install.ps1 -Lang it`, oppure crea accanto agli script un file `lang.txt` con scritto `it`. L'installazione segue i passi qui sopra; servono le **service credentials** di NordVPN, non la password dell'account.
+Launcher non ufficiale e minimale per NordVPN su Windows: una finestra, un pulsante, niente in background da spenta. L'interfaccia è in inglese: per l'italiano usa `install.ps1 -Lang it`, oppure crea accanto agli script un file `lang.txt` con scritto `it`. L'installazione segue i passi qui sopra: un solo permesso di amministratore, poi più nessuna richiesta. Per NordLynx serve un **access token** di NordVPN.
 
 **Perché:** volevo continuare a usare il mio abbonamento NordVPN, ma l'app ufficiale aveva molta roba in background e mi creava problemi di connessione. Mi bastava accendere, scegliere il paese e spegnere.
 
