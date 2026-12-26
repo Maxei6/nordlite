@@ -1,0 +1,12 @@
+# Allow-list: everything is ignored unless named here, so credentials,
+# logs and downloaded configs can never be committed by accident.
+*
+!.gitignore
+!.gitattributes
+!LICENSE
+!README.md
+!gui.ps1
+!nord.ps1
+!install.ps1
+!docs/
+!docs/*.png

@@ -1,0 +1,14 @@
+# Creates the NordLite desktop shortcut (runs as administrator: OpenVPN needs it to set routes).
+param([ValidateSet('en','it')][string]$Lang)
+$lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'NordLite.lnk'
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+$s.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+$s.Arguments = "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSScriptRoot\gui.ps1`""
+if ($Lang) { $s.Arguments += " -Lang $Lang" }
+$s.WorkingDirectory = $PSScriptRoot
+$s.IconLocation = "$env:SystemRoot\System32\shell32.dll,47"
+$s.Save()
+$bytes = [IO.File]::ReadAllBytes($lnk)
+$bytes[0x15] = $bytes[0x15] -bor 0x20   # "Run as administrator" flag
+[IO.File]::WriteAllBytes($lnk, $bytes)
+Write-Host "Shortcut created: $lnk"
