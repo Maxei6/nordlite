@@ -28,7 +28,7 @@ The official app was not benchmarked here. If you need a kill switch or top spee
 ## What it does
 
 - Connects to the server NordVPN recommends, or to any country you search for
-- Turning it off closes OpenVPN and the window
+- Turning it off stops the VPN; a padlock sits next to the clock while it is on
 - Uses the official [OpenVPN](https://openvpn.net/community/) client and NordVPN's public configuration files
 - A terminal version (`nord.ps1`) is included
 

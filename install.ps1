@@ -6,7 +6,10 @@ $s.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 $s.Arguments = "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSScriptRoot\gui.ps1`""
 if ($Lang) { $s.Arguments += " -Lang $Lang" }
 $s.WorkingDirectory = $PSScriptRoot
-$s.IconLocation = "$env:SystemRoot\System32\shell32.dll,47"
+. "$PSScriptRoot\icon.ps1"
+$ico = "$PSScriptRoot\nordlite.ico"
+Save-LockIcon $ico
+$s.IconLocation = "$ico,0"
 $s.Save()
 $bytes = [IO.File]::ReadAllBytes($lnk)
 $bytes[0x15] = $bytes[0x15] -bor 0x20   # "Run as administrator" flag

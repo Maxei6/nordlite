@@ -58,7 +58,7 @@ $settings  = "$dir\settings.json"
   <DockPanel Margin="26,18">
     <TextBlock DockPanel.Dock="Top" Text="N O R D L I T E" FontSize="13" FontWeight="Bold" Foreground="#6C7A99" HorizontalAlignment="Center"/>
     <Button x:Name="Power" DockPanel.Dock="Top" Style="{StaticResource Round}" Width="150" Height="150" Margin="0,22,0,14">
-      <TextBlock Text="&#xE7E8;" FontFamily="Segoe MDL2 Assets" FontSize="54" Foreground="White"/>
+      <TextBlock x:Name="Glyph" Text="&#xE785;" FontFamily="Segoe MDL2 Assets" FontSize="54" Foreground="White"/>
     </Button>
     <TextBlock x:Name="State" DockPanel.Dock="Top" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center"/>
     <TextBlock x:Name="Hint" DockPanel.Dock="Top" FontSize="12" Foreground="#8C99B5" HorizontalAlignment="Center" Margin="0,2,0,14"/>
@@ -75,7 +75,7 @@ $settings  = "$dir\settings.json"
 </Window>
 '@
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
-$ui = @{}; 'Power','State','Hint','Info','Search','List','Creds','Pick','Kill','Turbo' | ForEach-Object { $ui[$_] = $win.FindName($_) }
+$ui = @{}; 'Power','State','Hint','Info','Search','List','Creds','Pick','Kill','Turbo','Glyph' | ForEach-Object { $ui[$_] = $win.FindName($_) }
 $ui.Pick.Text = T 'Pick a country' 'Scegli un paese'
 $ui.Creds.Content = T 'Change credentials' 'Cambia credenziali'
 $ui.Kill.Content = T 'Kill switch (block internet if the VPN drops)' 'Kill switch (blocca internet se la VPN cade)'
@@ -107,25 +107,23 @@ function Set-Credentials {
 }
 
 # Tray icon (next to the clock): visible only while the VPN is on.
-$bitmap = New-Object System.Drawing.Bitmap(32, 32)
-$g = [System.Drawing.Graphics]::FromImage($bitmap)
-$g.SmoothingMode = 'AntiAlias'
-$g.FillEllipse((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(31, 169, 113))), 1, 1, 30, 30)
-$pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 3.5)
-$g.DrawArc($pen, 8, 9, 16, 16, -55, 290)
-$g.DrawLine($pen, 16, 6, 16, 16)
-$g.Dispose()
+. "$dir\icon.ps1"
+$ico = "$dir\nordlite.ico"
+if (-not (Test-Path $ico)) { Save-LockIcon $ico }
+$win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]$ico)
 $tray = New-Object System.Windows.Forms.NotifyIcon
-$tray.Icon = [System.Drawing.Icon]::FromHandle($bitmap.GetHicon())
+$tray.Icon = [System.Drawing.Icon]::FromHandle((New-LockBitmap 32).GetHicon())
 $tray.Text = T 'NordLite: VPN on' 'NordLite: VPN accesa'
 
 function Show-Window { $win.Show(); $win.WindowState = 'Normal'; $win.Activate() | Out-Null }
 
-function Stop-AndExit {
+function Stop-Protection {
     $timer.Stop()
     Show-Busy (T 'TURNING OFF...' 'SPENGO...')
     Disconnect-All
-    if (Test-On) { Show-Window; Update-View (T 'Could not turn it off' 'Non sono riuscito a spegnere') } else { $win.Close() }
+    # the window stays open (or comes back from the tray) after turning off
+    Show-Window
+    if (Test-On) { Update-View (T 'Could not turn it off' 'Non sono riuscito a spegnere') } else { Update-View }
 }
 
 function Get-Tunnel { Get-Service -Name $tunnel -ErrorAction SilentlyContinue }
@@ -190,6 +188,7 @@ function Update-View([string]$message) {
     $on = if ($Shot) { [bool]$FakeOn } else { Test-On }
     $turbo = Test-Turbo
     $tray.Visible = $on -and -not $Shot
+    $ui.Glyph.Text = [string][char]$(if ($on) { 0xE72E } else { 0xE785 })
     $ui.Power.IsEnabled = $ui.List.IsEnabled = $ui.Turbo.IsEnabled = $true
     $ui.Kill.IsEnabled = $turbo
     $ui.Turbo.Content = if ($turbo) { T 'NordLynx active (change token)' 'NordLynx attivo (cambia token)' } else { T 'Enable NordLynx (faster)' 'Attiva NordLynx (piu veloce)' }
@@ -197,7 +196,7 @@ function Update-View([string]$message) {
     $ui.Power.BorderBrush = & $brush $(if ($on) { '#5CF0B4' } else { '#4A5878' })
     $ui.State.Text = if ($on) { T 'PROTECTED' 'PROTETTO' } else { T 'NOT PROTECTED' 'NON PROTETTO' }
     $ui.State.Foreground = & $brush $(if ($on) { '#5CF0B4' } else { '#8C99B5' })
-    $ui.Hint.Text = if ($message) { $message } elseif ($on) { T 'Press to turn off and close' 'Premi per spegnere e chiudere' } else { T 'Press for the recommended server' 'Premi per il server consigliato' }
+    $ui.Hint.Text = if ($message) { $message } elseif ($on) { T 'Press to turn off' 'Premi per spegnere' } else { T 'Press for the recommended server' 'Premi per il server consigliato' }
 
     $me = $null
     try { $me = Invoke-RestMethod "$api/helpers/ips/insights" -TimeoutSec 4 } catch {}
@@ -288,11 +287,11 @@ $timer.Add_Tick({
 
 $ui.Power.Add_Click({
     if (-not (Test-On)) { Start-Connection 0 0; return }
-    Stop-AndExit
+    Stop-Protection
 })
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $menu.Items.Add((T 'Open' 'Apri')).Add_Click({ Show-Window })
-$menu.Items.Add((T 'Turn VPN off and exit' 'Spegni la VPN ed esci')).Add_Click({ Stop-AndExit })
+$menu.Items.Add((T 'Turn VPN off' 'Spegni la VPN')).Add_Click({ Stop-Protection })
 $tray.ContextMenuStrip = $menu
 $tray.Add_MouseClick({ if ($_.Button -eq 'Left') { Show-Window } })
 $ui.List.Add_SelectionChanged({
