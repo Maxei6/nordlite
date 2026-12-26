@@ -8,7 +8,8 @@ if ($Lang) { $s.Arguments += " -Lang $Lang" }
 $s.WorkingDirectory = $PSScriptRoot
 . "$PSScriptRoot\icon.ps1"
 $ico = "$PSScriptRoot\nordlite.ico"
-Save-LockIcon $ico
+# the file is in use while NordLite is open, so only create it once
+if (-not (Test-Path $ico)) { Save-LockIcon $ico }
 $s.IconLocation = "$ico,0"
 $s.Save()
 $bytes = [IO.File]::ReadAllBytes($lnk)

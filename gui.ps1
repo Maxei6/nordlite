@@ -1,5 +1,7 @@
 # NordLite (window). -Shot saves a PNG preview without connecting anything.
-param([ValidateSet('en','it')][string]$Lang = $(if ((Get-UICulture).TwoLetterISOLanguageName -eq 'it') { 'it' } else { 'en' }), [string]$Shot, [switch]$FakeOn, [switch]$ShowSettings)
+param([ValidateSet('en','it')][string]$Lang, [string]$Shot, [switch]$FakeOn, [switch]$ShowSettings)
+# English by default; -Lang it, or a local lang.txt containing "it", switches to Italian.
+if (-not $Lang) { $Lang = if (Test-Path "$PSScriptRoot\lang.txt") { (Get-Content "$PSScriptRoot\lang.txt" -Raw).Trim() } else { 'en' } }
 function T([string]$en, [string]$it) { if ($Lang -eq 'it') { $it } else { $en } }
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
@@ -7,8 +9,8 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Only one instance: opening the shortcut again just brings back the running window.
 if (-not $Shot) {
     $created = $false
-    $mutex = New-Object Threading.Mutex($true, 'NordLiteApp', [ref]$created)
-    $showSignal = New-Object Threading.EventWaitHandle($false, 'AutoReset', 'NordLiteShow')
+    $mutex = New-Object Threading.Mutex($true, 'NordLiteApp2', [ref]$created)
+    $showSignal = New-Object Threading.EventWaitHandle($false, 'AutoReset', 'NordLiteShow2')
     if (-not $created) { $showSignal.Set() | Out-Null; exit }
 }
 
@@ -278,8 +280,8 @@ function Update-View([string]$message) {
         $load = if (Test-Path $settings) { (Get-Content $settings -Raw | ConvertFrom-Json).load }
         $ui.Info.Text += "`n$(T 'Quality' 'Qualita'):  $ping$quality"
         if ($null -ne $load) { $ui.Info.Text += "`n$(T 'Server load' 'Carico server'):  $load%" }
-        if ($script:speedText) { $ui.Info.Text += "`n$(T 'Speed' 'Velocita'):  $script:speedText" }
     }
+    if ($script:speedText) { $ui.Info.Text += "`n$(T 'Speed' 'Velocita'):  $script:speedText" }
 }
 
 function Update-List {
@@ -381,22 +383,31 @@ function Connect-Next {
     $timer.Start()
 }
 
-# Downloads 25 MB from Cloudflare and reports the throughput.
+# Downloads 25 MB from Cloudflare and reports the throughput, with or without VPN.
 function Test-Speed {
     $ui.Speed.IsEnabled = $false
     $ui.Speed.Content = T 'Measuring...' 'Misuro...'
-    $client = New-Object Net.WebClient
+    $uri = [Uri]'https://speed.cloudflare.com/__down?bytes=25000000'
+    # never reuse a connection opened before the VPN was switched on or off
+    [Net.ServicePointManager]::FindServicePoint($uri).ConnectionLeaseTimeout = 0
+    $script:speedMode = if (Test-On) { T 'with VPN' 'con VPN' } else { T 'without VPN' 'senza VPN' }
+    $script:client = New-Object Net.WebClient
     $script:watchSpeed = [Diagnostics.Stopwatch]::StartNew()
-    $client.Add_DownloadDataCompleted({
+    $script:client.Add_DownloadDataCompleted({
         param($source, $result)
-        $script:speedText = if ($result.Error) { T 'test failed' 'test non riuscito' } else { '{0:N0} Mbit/s' -f ($result.Result.Length * 8 / 1e6 / $script:watchSpeed.Elapsed.TotalSeconds) }
+        $deadline.Stop()
+        $value = if ($result.Cancelled -or $result.Error) { T 'test failed' 'test non riuscito' } else { '{0:N0} Mbit/s' -f ($result.Result.Length * 8 / 1e6 / $script:watchSpeed.Elapsed.TotalSeconds) }
+        $script:speedText = "$value ($script:speedMode)"
         $ui.Speed.IsEnabled = $true
         $ui.Speed.Content = T 'Speed test' 'Test velocita'
-        Update-View
-        if (-not (Test-On)) { $ui.Hint.Text = "$(T 'Without VPN' 'Senza VPN'): $script:speedText" }
+        if (-not $timer.IsEnabled) { Update-View }
     })
-    $client.DownloadDataAsync([Uri]'https://speed.cloudflare.com/__down?bytes=25000000')
+    $script:client.DownloadDataAsync($uri)
+    $deadline.Start()
 }
+$deadline = New-Object Windows.Threading.DispatcherTimer
+$deadline.Interval = [TimeSpan]::FromSeconds(30)
+$deadline.Add_Tick({ $deadline.Stop(); $script:client.CancelAsync() })
 
 # Poll every half second until the connection succeeds; otherwise try the next server.
 $timer = New-Object Windows.Threading.DispatcherTimer
@@ -502,19 +513,23 @@ $win.Add_Closing({
 })
 $win.Add_Closed({ $tray.Visible = $false; $tray.Dispose(); $win.Dispatcher.InvokeShutdown() })
 
-try {
-    $all = Invoke-RestMethod "$api/servers/countries" -TimeoutSec 8
-    $script:countries = @($all | ForEach-Object {
-        $label = if ($Lang -eq 'it' -and $italiano.ContainsKey($_.code)) { $italiano[$_.code] } else { $_.name }
-        [pscustomobject]@{ id = $_.id; code = $_.code; name = $_.name; label = $label; cities = $_.cities; flag = "https://flagcdn.com/w40/$($_.code.ToLower()).png" }
-    } | Sort-Object label)
-} catch {}
-Update-List
-Update-View
+# Network calls happen after the window is on screen, so it opens at once.
+function Initialize-Data {
+    try {
+        $all = Invoke-RestMethod "$api/servers/countries" -TimeoutSec 8
+        $script:countries = @($all | ForEach-Object {
+            $label = if ($Lang -eq 'it' -and $italiano.ContainsKey($_.code)) { $italiano[$_.code] } else { $_.name }
+            [pscustomobject]@{ id = $_.id; code = $_.code; name = $_.name; label = $label; cities = $_.cities; flag = "https://flagcdn.com/w40/$($_.code.ToLower()).png" }
+        } | Sort-Object label)
+    } catch {}
+    Update-List
+    Update-View
+}
 
 if ($ShowSettings) { $ui.Panel.Visibility = 'Visible'; $ui.Apps.ItemsSource = @(Get-BlockedApps) }
 
 if ($Shot) {
+    Initialize-Data
     $win.ShowInTaskbar = $false; $win.WindowStartupLocation = 'Manual'; $win.Left = -3000
     $win.Show(); 1..30 | ForEach-Object { Start-Sleep -Milliseconds 100; $win.Dispatcher.Invoke([action]{}, 'ApplicationIdle') }; $win.UpdateLayout()
     $w = [int]$win.ActualWidth; $h = [int]$win.ActualHeight
@@ -524,11 +539,15 @@ if ($Shot) {
     $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
     $fs = [IO.File]::Create($Shot); $enc.Save($fs); $fs.Close(); $win.Close()
 } else {
-    try { Update-BlockedApps } catch {}
     $watch = New-Object Windows.Threading.DispatcherTimer
     $watch.Interval = [TimeSpan]::FromMilliseconds(500)
     $watch.Add_Tick({ if ($showSignal.WaitOne(0)) { Show-Window; if (-not $timer.IsEnabled) { Update-View } } })
     $watch.Start()
+    Show-Busy (T 'LOADING...' 'CARICO...')
     $win.Show()
+    $null = $win.Dispatcher.BeginInvoke([action]{
+        Initialize-Data
+        try { Update-BlockedApps } catch {}
+    }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
     [Windows.Threading.Dispatcher]::Run()
 }

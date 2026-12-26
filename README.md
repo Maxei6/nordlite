@@ -44,7 +44,7 @@ Requires Windows 10/11 and winget.
 2. Install OpenVPN by running the terminal version once, **as administrator**:
    `powershell -ExecutionPolicy Bypass -File .\nord.ps1`
 3. Create the desktop shortcut:
-   `powershell -ExecutionPolicy Bypass -File .\install.ps1` (add `-Lang en` or `-Lang it` to force a language)
+   `powershell -ExecutionPolicy Bypass -File .\install.ps1` (English by default; add `-Lang it` for Italian)
 4. On first connection paste your **service credentials** (not your account password): my.nordaccount.com > NordVPN > Manual setup.
 
 The installer step sets the OpenVPN services to manual start and removes the OpenVPN GUI from Windows startup. If you already use OpenVPN, check that this suits you.
@@ -71,7 +71,7 @@ NordLite uses your own account and NordVPN's manual setup credentials, but it al
 
 ## Italiano
 
-Launcher non ufficiale e minimale per NordVPN su Windows: una finestra, un pulsante, niente in background da spenta. La lingua segue quella di Windows (`-Lang it` per forzarla). L'installazione segue i passi qui sopra; servono le **service credentials** di NordVPN, non la password dell'account.
+Launcher non ufficiale e minimale per NordVPN su Windows: una finestra, un pulsante, niente in background da spenta. L'interfaccia è in inglese: per l'italiano usa `install.ps1 -Lang it`, oppure crea accanto agli script un file `lang.txt` con scritto `it`. L'installazione segue i passi qui sopra; servono le **service credentials** di NordVPN, non la password dell'account.
 
 **Perché:** volevo continuare a usare il mio abbonamento NordVPN, ma l'app ufficiale aveva molta roba in background e mi creava problemi di connessione. Mi bastava accendere, scegliere il paese e spegnere.
 

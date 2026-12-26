@@ -1,5 +1,7 @@
 # NordLite (terminal): a minimal unofficial NordVPN launcher on top of OpenVPN.
-param([ValidateSet('en','it')][string]$Lang = $(if ((Get-UICulture).TwoLetterISOLanguageName -eq 'it') { 'it' } else { 'en' }))
+param([ValidateSet('en','it')][string]$Lang)
+# English by default; -Lang it, or a local lang.txt containing "it", switches to Italian.
+if (-not $Lang) { $Lang = if (Test-Path "$PSScriptRoot\lang.txt") { (Get-Content "$PSScriptRoot\lang.txt" -Raw).Trim() } else { 'en' } }
 function T([string]$en, [string]$it) { if ($Lang -eq 'it') { $it } else { $en } }
 $ErrorActionPreference = 'Stop'
 $dir      = $PSScriptRoot
