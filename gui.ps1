@@ -31,7 +31,7 @@ $settings  = "$dir\settings.json"
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NordLite" Width="400" Height="750" ResizeMode="CanMinimize"
+        Title="NordLite" Width="400" Height="790" ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" Foreground="#E8ECF4">
   <Window.Background>
     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -69,14 +69,18 @@ $settings  = "$dir\settings.json"
     <Button x:Name="Turbo" DockPanel.Dock="Top" Background="#24406B" Foreground="White" BorderThickness="0" Padding="8,7" Cursor="Hand" Margin="0,10,0,0"/>
     <TextBlock DockPanel.Dock="Top" x:Name="Pick" Foreground="#8C99B5" FontSize="12" Margin="2,16,0,6"/>
     <TextBox x:Name="Search" DockPanel.Dock="Top" Background="#18213A" Foreground="White" CaretBrush="White" BorderThickness="0" Padding="10,8" FontSize="14"/>
+    <Button x:Name="Quit" DockPanel.Dock="Bottom" Background="#A8323E" Foreground="White" BorderThickness="0" Padding="8,9" FontWeight="SemiBold" Cursor="Hand" Margin="0,8,0,0"/>
     <Button x:Name="Creds" DockPanel.Dock="Bottom" Background="Transparent" BorderThickness="0" Foreground="#6C7A99" Cursor="Hand" Margin="0,8,0,0"/>
     <ListBox x:Name="List" Margin="0,8,0,0" Background="Transparent" BorderThickness="0" Foreground="#E8ECF4" FontSize="14" DisplayMemberPath="label"/>
   </DockPanel>
 </Window>
 '@
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
-$ui = @{}; 'Power','State','Hint','Info','Search','List','Creds','Pick','Kill','Turbo','Glyph' | ForEach-Object { $ui[$_] = $win.FindName($_) }
+$ui = @{}; 'Power','State','Hint','Info','Search','List','Creds','Pick','Kill','Turbo','Glyph','Quit' | ForEach-Object { $ui[$_] = $win.FindName($_) }
 $ui.Pick.Text = T 'Pick a country' 'Scegli un paese'
+$ui.Quit.Content = T 'Disconnect and quit' 'Disconnetti e chiudi'
+# never taller than the screen
+$win.Height = [Math]::Min($win.Height, [Windows.SystemParameters]::WorkArea.Height)
 $ui.Creds.Content = T 'Change credentials' 'Cambia credenziali'
 $ui.Kill.Content = T 'Kill switch (block internet if the VPN drops)' 'Kill switch (blocca internet se la VPN cade)'
 if (Test-Path $settings) { $ui.Kill.IsChecked = [bool](Get-Content $settings -Raw | ConvertFrom-Json).killSwitch }
@@ -124,6 +128,14 @@ function Stop-Protection {
     # the window stays open (or comes back from the tray) after turning off
     Show-Window
     if (Test-On) { Update-View (T 'Could not turn it off' 'Non sono riuscito a spegnere') } else { Update-View }
+}
+
+# Turns everything off and ends NordLite; stays open if something could not be stopped.
+function Exit-App {
+    $timer.Stop()
+    Show-Busy (T 'CLOSING...' 'CHIUSURA...')
+    Disconnect-All
+    if (Test-On) { Show-Window; Update-View (T 'Could not turn it off' 'Non sono riuscito a spegnere') } else { $win.Close() }
 }
 
 function Get-Tunnel { Get-Service -Name $tunnel -ErrorAction SilentlyContinue }
@@ -292,6 +304,7 @@ $ui.Power.Add_Click({
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $menu.Items.Add((T 'Open' 'Apri')).Add_Click({ Show-Window })
 $menu.Items.Add((T 'Turn VPN off' 'Spegni la VPN')).Add_Click({ Stop-Protection })
+$menu.Items.Add((T 'Disconnect and quit' 'Disconnetti e chiudi')).Add_Click({ Exit-App })
 $tray.ContextMenuStrip = $menu
 $tray.Add_MouseClick({ if ($_.Button -eq 'Left') { Show-Window } })
 $ui.List.Add_SelectionChanged({
@@ -304,6 +317,7 @@ $ui.List.Add_SelectionChanged({
     else { Start-Connection $c.countryId $c.cityId }
 })
 $ui.Turbo.Add_Click({ Enable-Turbo })
+$ui.Quit.Add_Click({ Exit-App })
 $ui.Kill.Add_Click({
     $old = if (Test-Path $settings) { (Get-Content $settings -Raw | ConvertFrom-Json).server } else { '-' }
     @{ killSwitch = [bool]$ui.Kill.IsChecked; server = $old } | ConvertTo-Json | Set-Content $settings
