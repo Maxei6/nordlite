@@ -16,18 +16,22 @@ I wanted to keep using my NordVPN subscription, but the official app had a lot r
 |---|---|---|
 | Background when off | Typically a service and the app | No OpenVPN process or service running |
 | While connected | Several components | `openvpn.exe` (about 15 MB in one measurement), plus the window if left open |
-| Protocols | NordLynx, OpenVPN and others | OpenVPN only, usually slower than NordLynx |
-| Kill switch | Yes | No |
+| Protocols | NordLynx, OpenVPN and others | NordLynx or OpenVPN |
+| Kill switch | Yes | Yes (NordLynx), plus per-app blocking |
 | Ad and malware blocking | Yes | No |
 | Specialty servers (P2P, Double VPN) | Yes | No |
-| Location choice | Country and city | Country only |
-| Interface | Many options | One button and a country search |
+| Location choice | Country and city | Country, city and server number |
+| Interface | Many options | One button, a search box and a settings page |
 
-The official app was not benchmarked here. If you need a kill switch or top speed, use it instead.
+The official app was not benchmarked here. If you need ad blocking or specialty servers, use it instead.
 
 ## What it does
 
-- Connects to the server NordVPN recommends, or to any country you search for
+- Connects to the fastest of NordVPN's recommended servers (ping + load), and tries the next one if it does not answer
+- Pick a country, a city or a server number
+- NordLynx (WireGuard) with an access token, OpenVPN otherwise
+- Kill switch (NordLynx only) and per-app blocking with Windows Firewall rules, in Settings
+- Connection quality and speed test
 - Turning it off stops the VPN; a padlock sits next to the clock while it is on
 - Uses the official [OpenVPN](https://openvpn.net/community/) client and NordVPN's public configuration files
 - A terminal version (`nord.ps1`) is included
@@ -47,7 +51,9 @@ The installer step sets the OpenVPN services to manual start and removes the Ope
 
 ## Limitations and security
 
-- No kill switch, ad blocking or NordLynx.
+- No ad blocking or specialty servers.
+- Blocked apps stay blocked without the VPN even when NordLite is closed; remove them in Settings before deleting NordLite.
+- Flags come from `flagcdn.com`, the speed test from `speed.cloudflare.com`.
 - The password is stored encrypted with Windows DPAPI. While connecting it is written to a temporary file, deleted right afterwards.
 - The shortcut runs a script **as administrator**. Anyone or anything able to edit these files can gain administrator rights the next time you open it. Keep the folder where only you can write, or move it under `Program Files` and adjust the data paths.
 - The app contacts `api.nordvpn.com` (server list and your public IP) and `downloads.nordcdn.com` (server configs).
@@ -68,6 +74,6 @@ Launcher non ufficiale e minimale per NordVPN su Windows: una finestra, un pulsa
 
 **Perché:** volevo continuare a usare il mio abbonamento NordVPN, ma l'app ufficiale aveva molta roba in background e mi creava problemi di connessione. Mi bastava accendere, scegliere il paese e spegnere.
 
-**Differenze:** da spenta non resta in esecuzione niente di OpenVPN e da accesa gira `openvpn.exe` (più la finestra, se aperta). In cambio mancano kill switch, blocco pubblicità e malware, NordLynx, server specialistici e scelta per città. Se ti servono, usa l'app ufficiale.
+**Differenze:** da spenta non resta in esecuzione niente di OpenVPN e da accesa gira `openvpn.exe` (più la finestra, se aperta). Ha NordLynx, kill switch, blocco per singola app e scelta per città o numero di server. Mancano blocco pubblicità e malware e server specialistici. Se ti servono, usa l'app ufficiale.
 
 **Termini di servizio:** usa il tuo account, ma chiama anche endpoint di `api.nordvpn.com` non documentati per terzi. I termini di NordVPN limitano l'accesso automatico: controllali, l'uso è a tuo rischio.
