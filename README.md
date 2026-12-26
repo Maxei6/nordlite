@@ -6,6 +6,25 @@ A tiny, unofficial NordVPN launcher for Windows. One window, one big button, not
 
 ![NordLite](docs/screenshot.png)
 
+## Why
+
+I wanted to keep using my NordVPN subscription, but the official app had a lot running in the background and kept causing connection problems for me. I only needed to turn the VPN on, pick a country and turn it off, so NordLite does just that.
+
+## Official app vs NordLite
+
+| | Official NordVPN app | NordLite |
+|---|---|---|
+| Background when off | Typically a service and the app | No OpenVPN process or service running |
+| While connected | Several components | `openvpn.exe` (about 15 MB in one measurement), plus the window if left open |
+| Protocols | NordLynx, OpenVPN and others | OpenVPN only, usually slower than NordLynx |
+| Kill switch | Yes | No |
+| Ad and malware blocking | Yes | No |
+| Specialty servers (P2P, Double VPN) | Yes | No |
+| Location choice | Country and city | Country only |
+| Interface | Many options | One button and a country search |
+
+The official app was not benchmarked here. If you need a kill switch or top speed, use it instead.
+
 ## What it does
 
 - Connects to the server NordVPN recommends, or to any country you search for
@@ -33,6 +52,10 @@ The installer step sets the OpenVPN services to manual start and removes the Ope
 - The shortcut runs a script **as administrator**. Anyone or anything able to edit these files can gain administrator rights the next time you open it. Keep the folder where only you can write, or move it under `Program Files` and adjust the data paths.
 - The app contacts `api.nordvpn.com` (server list and your public IP) and `downloads.nordcdn.com` (server configs).
 
+## Terms of service
+
+NordLite uses your own account and NordVPN's manual setup credentials, but it also calls endpoints on `api.nordvpn.com` that are not documented for third parties and may change. NordVPN's terms restrict automated access; check them and use this at your own risk.
+
 ## License
 
 [MIT](LICENSE)
@@ -42,3 +65,9 @@ The installer step sets the OpenVPN services to manual start and removes the Ope
 ## Italiano
 
 Launcher non ufficiale e minimale per NordVPN su Windows: una finestra, un pulsante, niente in background da spenta. La lingua segue quella di Windows (`-Lang it` per forzarla). L'installazione segue i passi qui sopra; servono le **service credentials** di NordVPN, non la password dell'account.
+
+**Perché:** volevo continuare a usare il mio abbonamento NordVPN, ma l'app ufficiale aveva molta roba in background e mi creava problemi di connessione. Mi bastava accendere, scegliere il paese e spegnere.
+
+**Differenze:** da spenta non resta in esecuzione niente di OpenVPN e da accesa gira `openvpn.exe` (più la finestra, se aperta). In cambio mancano kill switch, blocco pubblicità e malware, NordLynx, server specialistici e scelta per città. Se ti servono, usa l'app ufficiale.
+
+**Termini di servizio:** usa il tuo account, ma chiama anche endpoint di `api.nordvpn.com` non documentati per terzi. I termini di NordVPN limitano l'accesso automatico: controllali, l'uso è a tuo rischio.
