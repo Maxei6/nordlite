@@ -2,7 +2,15 @@
 param([ValidateSet('en','it')][string]$Lang = $(if ((Get-UICulture).TwoLetterISOLanguageName -eq 'it') { 'it' } else { 'en' }), [string]$Shot, [switch]$FakeOn)
 function T([string]$en, [string]$it) { if ($Lang -eq 'it') { $it } else { $en } }
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
+
+# Only one instance: opening the shortcut again just brings back the running window.
+if (-not $Shot) {
+    $created = $false
+    $mutex = New-Object Threading.Mutex($true, 'NordLiteApp', [ref]$created)
+    $showSignal = New-Object Threading.EventWaitHandle($false, 'AutoReset', 'NordLiteShow')
+    if (-not $created) { $showSignal.Set() | Out-Null; exit }
+}
 
 $dir      = $PSScriptRoot
 $openvpn  = "$env:ProgramFiles\OpenVPN\bin\openvpn.exe"
@@ -98,6 +106,28 @@ function Set-Credentials {
     }
 }
 
+# Tray icon (next to the clock): visible only while the VPN is on.
+$bitmap = New-Object System.Drawing.Bitmap(32, 32)
+$g = [System.Drawing.Graphics]::FromImage($bitmap)
+$g.SmoothingMode = 'AntiAlias'
+$g.FillEllipse((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(31, 169, 113))), 1, 1, 30, 30)
+$pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 3.5)
+$g.DrawArc($pen, 8, 9, 16, 16, -55, 290)
+$g.DrawLine($pen, 16, 6, 16, 16)
+$g.Dispose()
+$tray = New-Object System.Windows.Forms.NotifyIcon
+$tray.Icon = [System.Drawing.Icon]::FromHandle($bitmap.GetHicon())
+$tray.Text = T 'NordLite: VPN on' 'NordLite: VPN accesa'
+
+function Show-Window { $win.Show(); $win.WindowState = 'Normal'; $win.Activate() | Out-Null }
+
+function Stop-AndExit {
+    $timer.Stop()
+    Show-Busy (T 'TURNING OFF...' 'SPENGO...')
+    Disconnect-All
+    if (Test-On) { Show-Window; Update-View (T 'Could not turn it off' 'Non sono riuscito a spegnere') } else { $win.Close() }
+}
+
 function Get-Tunnel { Get-Service -Name $tunnel -ErrorAction SilentlyContinue }
 function Test-Turbo { (Test-Path $keyFile) -and (Test-Path $wireguard) }
 function Test-On { [bool](Get-Tunnel) -or [bool](Get-Vpn) }
@@ -159,6 +189,7 @@ function Show-Busy($text) {
 function Update-View([string]$message) {
     $on = if ($Shot) { [bool]$FakeOn } else { Test-On }
     $turbo = Test-Turbo
+    $tray.Visible = $on -and -not $Shot
     $ui.Power.IsEnabled = $ui.List.IsEnabled = $ui.Turbo.IsEnabled = $true
     $ui.Kill.IsEnabled = $turbo
     $ui.Turbo.Content = if ($turbo) { T 'NordLynx active (change token)' 'NordLynx attivo (cambia token)' } else { T 'Enable NordLynx (faster)' 'Attiva NordLynx (piu veloce)' }
@@ -257,10 +288,13 @@ $timer.Add_Tick({
 
 $ui.Power.Add_Click({
     if (-not (Test-On)) { Start-Connection 0 0; return }
-    Show-Busy (T 'TURNING OFF...' 'SPENGO...')
-    Disconnect-All
-    if (Test-On) { Update-View (T 'Could not turn it off' 'Non sono riuscito a spegnere') } else { $win.Close() }
+    Stop-AndExit
 })
+$menu = New-Object System.Windows.Forms.ContextMenuStrip
+$menu.Items.Add((T 'Open' 'Apri')).Add_Click({ Show-Window })
+$menu.Items.Add((T 'Turn VPN off and exit' 'Spegni la VPN ed esci')).Add_Click({ Stop-AndExit })
+$tray.ContextMenuStrip = $menu
+$tray.Add_MouseClick({ if ($_.Button -eq 'Left') { Show-Window } })
 $ui.List.Add_SelectionChanged({
     $c = $ui.List.SelectedItem
     if (-not $c) { return }
@@ -279,7 +313,12 @@ $ui.Kill.Add_Click({
 $ui.Search.Add_TextChanged({ Update-List })
 $ui.Creds.Add_Click({ Set-Credentials })
 # closed mid-connection: leave no process or password behind
-$win.Add_Closing({ if ($timer.IsEnabled) { $timer.Stop(); Disconnect-All } })
+# X while the VPN is on hides the window to the tray; while off it quits.
+$win.Add_Closing({
+    if ($timer.IsEnabled) { $timer.Stop(); Disconnect-All }
+    elseif (Test-On) { $_.Cancel = $true; $win.Hide(); $tray.Visible = $true }
+})
+$win.Add_Closed({ $tray.Visible = $false; $tray.Dispose(); $win.Dispatcher.InvokeShutdown() })
 
 try {
     $all = Invoke-RestMethod "$api/servers/countries" -TimeoutSec 8
@@ -301,5 +340,10 @@ if ($Shot) {
     $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
     $fs = [IO.File]::Create($Shot); $enc.Save($fs); $fs.Close(); $win.Close()
 } else {
-    $win.ShowDialog() | Out-Null
+    $watch = New-Object Windows.Threading.DispatcherTimer
+    $watch.Interval = [TimeSpan]::FromMilliseconds(500)
+    $watch.Add_Tick({ if ($showSignal.WaitOne(0)) { Show-Window; if (-not $timer.IsEnabled) { Update-View } } })
+    $watch.Start()
+    $win.Show()
+    [Windows.Threading.Dispatcher]::Run()
 }
